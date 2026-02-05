@@ -23,11 +23,23 @@ import shutil
 
 plt.ion()   # interactive mode
 
+# Device detection
+if torch.cuda.is_available():
+    device = torch.device('cuda')
+elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+    device = torch.device('mps')
+else:
+    device = torch.device('cpu')
+print('Using device:', device)
+
+BASEDIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+data_dir = os.path.join(BASEDIR, 'Datasets', 'Data Visualization', 'ADL_modifiedRP')
+
 
 # In[ ]:
 
 
-actionTags = os.listdir("/home/jack/Desktop/Datasets/ADL_varRP/train/")
+actionTags = os.listdir(os.path.join(data_dir, "train"))
 print(actionTags)
 
 
@@ -36,10 +48,10 @@ print(actionTags)
 
 #restore val to train
 for action in actionTags:
-    filelist = os.listdir("/home/jack/Desktop/Datasets/ADL_varRP/val/"+action)
+    filelist = os.listdir(os.path.join(data_dir, "val", action))
     for item in filelist:
-        shutil.move("/home/jack/Desktop/Datasets/ADL_varRP/val/"+action+"/"+item, 
-            "/home/jack/Desktop/Datasets/ADL_varRP/train/"+action+"/"+item)
+        shutil.move(os.path.join(data_dir, "val", action, item),
+            os.path.join(data_dir, "train", action, item))
 
 
 # In[ ]:
@@ -47,11 +59,11 @@ for action in actionTags:
 
 #split train and val
 for action in actionTags:
-    filelist = os.listdir("/home/jack/Desktop/Datasets/ADL_varRP/train/"+action)
+    filelist = os.listdir(os.path.join(data_dir, "train", action))
     for item in filelist:
         if np.random.uniform() < 0.3:
-            shutil.move("/home/jack/Desktop/Datasets/ADL_varRP/train/"+action+"/"+item, 
-            "/home/jack/Desktop/Datasets/ADL_varRP/val/"+action+"/"+item)
+            shutil.move(os.path.join(data_dir, "train", action, item),
+            os.path.join(data_dir, "val", action, item))
 
 
 # In[ ]:
@@ -59,13 +71,13 @@ for action in actionTags:
 
 data_transforms = {
     'train': transforms.Compose([
-        transforms.RandomSizedCrop(224),
+        transforms.RandomResizedCrop(224),
         transforms.RandomHorizontalFlip(),
         transforms.ToTensor(),
         transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
     ]),
     'val': transforms.Compose([
-        transforms.Scale(256),
+        transforms.Resize(256),
         transforms.CenterCrop(224),
         transforms.ToTensor(),
         transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
@@ -73,7 +85,6 @@ data_transforms = {
 }
 
 #data_dir = '/home/jack/Downloads/hymenoptera_data'
-data_dir = '/home/jack/Desktop/Datasets/ADL_varRP'
 image_datasets = {x: datasets.ImageFolder(os.path.join(data_dir, x),
                                           data_transforms[x])
                   for x in ['train', 'val']}
@@ -83,7 +94,7 @@ dataloaders = {x: torch.utils.data.DataLoader(image_datasets[x], batch_size=2,
 dataset_sizes = {x: len(image_datasets[x]) for x in ['train', 'val']}
 class_names = image_datasets['train'].classes
 
-use_gpu = torch.cuda.is_available()
+use_gpu = device.type != 'cpu'
 
 
 # In[ ]:
@@ -124,8 +135,8 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
     
     
     for epoch in range(num_epochs):
-        print(('Epoch {}/{}'.format(epoch, num_epochs - 1)))
-        print(('-' * 10))
+        print('Epoch {}/{}'.format(epoch, num_epochs - 1))
+        print('-' * 10)
 
         total_npy_preds = []
         total_npy_labels = []
@@ -146,12 +157,9 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
                 # get the inputs
                 inputs, labels = data
 
-                # wrap them in Variable
-                if use_gpu:
-                    inputs = Variable(inputs.cuda())
-                    labels = Variable(labels.cuda())
-                else:
-                    inputs, labels = Variable(inputs), Variable(labels)
+                # move to device
+                inputs = inputs.to(device)
+                labels = labels.to(device)
 
                 # zero the parameter gradients
                 optimizer.zero_grad()
@@ -174,14 +182,14 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
                     optimizer.step()
 
                 # statistics
-                running_loss += loss.data[0] * inputs.size(0)
+                running_loss += loss.item() * inputs.size(0)
                 running_corrects += torch.sum(preds == labels.data)
 
             epoch_loss = running_loss / dataset_sizes[phase]
             epoch_acc = float(running_corrects) / dataset_sizes[phase]
             print(epoch_acc)
-            print(('{} Loss: {:.4f} Acc: {:.4f}'.format(
-                phase, epoch_loss, epoch_acc)))
+            print('{} Loss: {:.4f} Acc: {:.4f}'.format(
+                phase, epoch_loss, epoch_acc))
 
             # deep copy the model
             if phase == 'val' and epoch_acc > best_acc:
@@ -191,11 +199,11 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
                 best_labels = total_npy_labels
 
     time_elapsed = time.time() - since
-    print(('Training complete in {:.0f}m {:.0f}s'.format(
-        time_elapsed // 60, time_elapsed % 60)))
-    print(('Best val Acc: {:4f}'.format(best_acc)))
+    print('Training complete in {:.0f}m {:.0f}s'.format(
+        time_elapsed // 60, time_elapsed % 60))
+    print('Best val Acc: {:4f}'.format(best_acc))
     cm = confusion_matrix(best_labels, best_preds)
-    print(('Confusion Matrix:', cm))
+    print('Confusion Matrix:', cm)
     # load best model weights
     model.load_state_dict(best_model_wts)
     return model,cm
@@ -210,10 +218,8 @@ def visualize_model(model, num_images=8):
 
     for i, data in enumerate(dataloaders['val']):
         inputs, labels = data
-        if use_gpu:
-            inputs, labels = Variable(inputs.cuda()), Variable(labels.cuda())
-        else:
-            inputs, labels = Variable(inputs), Variable(labels)
+        inputs = inputs.to(device)
+        labels = labels.to(device)
 
         outputs = model(inputs)
         _, preds = torch.max(outputs.data, 1)
@@ -236,8 +242,7 @@ model_ft = models.resnet18(pretrained=True)
 num_ftrs = model_ft.fc.in_features
 model_ft.fc = nn.Linear(num_ftrs, 7)
 
-if use_gpu:
-    model_ft = model_ft.cuda()
+model_ft = model_ft.to(device)
 
 criterion = nn.CrossEntropyLoss()
 

@@ -12,56 +12,63 @@ import numpy as np
 import torch.utils.data as data
 from PIL import Image
 from sklearn.metrics import confusion_matrix
-from tensorboardX import SummaryWriter
+from torch.utils.tensorboard import SummaryWriter
 from torchvision import datasets, models, transforms
 import matplotlib.pyplot as plt
 # get_ipython().magic('matplotlib inline')
 import time
 import os
 import copy
-DATADIR = 'Datasets/MotionData'
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+
+# Device detection
+if torch.cuda.is_available():
+    device = torch.device('cuda')
+elif hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+    device = torch.device('mps')
+else:
+    device = torch.device('cpu')
+print('Using device:', device)
+
+BASEDIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+IMGDIR = os.path.join(BASEDIR, 'Datasets', 'Data Visualization', 'MotionData_modifiedRP')
+MODELDIR = os.path.join(IMGDIR, 'models')
+os.makedirs(MODELDIR, exist_ok=True)
 
 
 # In[2]:
 
 
+def build_file_list(split):
+    """Scan a split directory and return relative file paths, labels, and class names."""
+    split_dir = os.path.join(IMGDIR, split)
+    classes = sorted([c for c in os.listdir(split_dir)
+                      if os.path.isdir(os.path.join(split_dir, c))])
+    class_to_idx = {c: i for i, c in enumerate(classes)}
+    files, labels = [], []
+    for cls in classes:
+        cls_dir = os.path.join(split_dir, cls)
+        for img in sorted(os.listdir(cls_dir)):
+            if img.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp')):
+                files.append(os.path.join(cls, img))
+                labels.append(class_to_idx[cls])
+    return np.array(files), np.array(labels), classes
+
+
 class ADL(data.Dataset):
     def __init__(self, split):
-        
         self.split = split
-        if self.split == 'train':
-            self.input_train = np.load(DATADIR + 'trainx.npy')
-            self.target_train = np.load(DATADIR + 'trainy.npy')
-        else:
-            self.input_test = np.load(DATADIR +'valx.npy')
-            self.target_test = np.load(DATADIR +'valy.npy')
-    def __getitem__(self, idx):
-        if self.split == 'train':
-            input_img = np.asarray(Image.open(DATADIR + 'train/' + self.input_train[idx]).convert('RGB'))
-            #print input_img.shape
-            input_img = input_img.astype(np.float32)
-            input_img = input_img/255.0
-            #input_img -= np.array([0.434,0.436,0.364])
-            #input_img /= np.array([0.250,0.235,0.244])
-            input_img = input_img.transpose((2,0,1))
-            target = self.target_train[idx]
-        else:
-            input_img = np.asarray(Image.open(DATADIR + 'val/' + self.input_test[idx]).convert('RGB'))
-            input_img = input_img.astype(np.float32)
-            input_img = input_img/255.0
-            #input_img -= np.array([0.434,0.436,0.364])
-            #input_img /= np.array([0.250,0.235,0.244])
-            input_img = input_img.transpose((2,0,1))
+        self.files, self.labels, self.classes = build_file_list(split)
 
-            target = self.target_test[idx]
-        return input_img.astype(np.float32), target
-    
+    def __getitem__(self, idx):
+        img_path = os.path.join(IMGDIR, self.split, self.files[idx])
+        input_img = np.asarray(Image.open(img_path).convert('RGB'))
+        input_img = input_img.astype(np.float32) / 255.0
+        input_img = input_img.transpose((2, 0, 1))
+        target = self.labels[idx]
+        return input_img, target
+
     def __len__(self):
-        if self.split == 'train':
-            return len(self.input_train)
-        else:
-            return len(self.input_test)
+        return len(self.files)
 
 
 # In[3]:
@@ -69,9 +76,11 @@ class ADL(data.Dataset):
 
 batchsize = 10
 nThreads = 2
+train_dataset = ADL('train')
+val_dataset = ADL('val')
 train_loader = torch.utils.data.DataLoader(
-      ADL('train'), 
-      batch_size = batchsize, 
+      train_dataset,
+      batch_size = batchsize,
       shuffle = True,
       num_workers = int(nThreads))
 
@@ -90,23 +99,23 @@ class Residual(nn.Module):
         self.relu = nn.ReLU(inplace = True)
         self.conv2 = nn.Conv2d(self.numOut, self.numOut, bias = False, kernel_size = 3, stride = self.stride, padding = 1)
         self.bn2 = nn.BatchNorm2d(self.numOut)
-        
+
         if self.numIn != self.numOut:
             self.conv4 = nn.Conv2d(self.numIn, self.numOut, bias = True, kernel_size = 1)
-            
+
     def forward(self, x):
         residual = x
         out = self.conv1(x)
         out = self.bn1(out)
         out = self.relu(out)
-        
+
         out = self.conv2(out)
         out = self.bn2(out)
         out = self.relu(out)
-        
+
         if self.numIn != self.numOut:
             residual = self.conv4(x)
-        
+
         return out + residual
 
 class FSNet(nn.Module):
@@ -119,13 +128,13 @@ class FSNet(nn.Module):
         self.maxpool = nn.MaxPool2d(kernel_size = 2, stride = 2)
         self.res1 = Residual(32,32)
         self.res2 = Residual(32,32)
-        
+
         self.res3 = Residual(32,32)
         self.res4 = Residual(32,32)
-        
+
         self.res5 = Residual(32,32)
         self.res6 = Residual(32,32)
-        
+
         #self.lr1 = nn.Linear(64*16*16,256)
         self.gap = nn.AvgPool2d(kernel_size = 14, stride = 1)
         self.lr1 = nn.Linear(32,nOut)
@@ -151,7 +160,7 @@ class FSNet(nn.Module):
         x = x.view(x.size(0), -1)
         x = self.lr1(x)
         #x = self.lr2(x)
-            
+
         return x
 
 
@@ -168,13 +177,13 @@ class FSNet_CAM(nn.Module):
         self.maxpool = nn.MaxPool2d(kernel_size = 2, stride = 2)
         self.res1 = Residual(32,32)
         self.res2 = Residual(32,32)
-        
+
         self.res3 = Residual(32,32)
         self.res4 = Residual(32,32)
-        
+
         self.res5 = Residual(32,32)
         self.res6 = Residual(32,32)
-        
+
         #self.lr1 = nn.Linear(64*16*16,256)
         #self.gap = nn.AvgPool2d(kernel_size = 14, stride = 1)
         #self.lr1 = nn.Linear(32,nOut)
@@ -200,7 +209,7 @@ class FSNet_CAM(nn.Module):
         #x = x.view(x.size(0), -1)
         #x = self.lr1(x)
         #x = self.lr2(x)
-            
+
         return x
 
 
@@ -209,12 +218,12 @@ class FSNet_CAM(nn.Module):
 
 def GetPredict(img):
     model.eval()
-    test_img = np.asarray(Image.open(DATADIR + 'val/' + img).convert('RGB'))
+    test_img = np.asarray(Image.open(os.path.join(IMGDIR, 'val', img)).convert('RGB'))
     test_img = test_img.astype(np.float32)
     test_img = test_img/255.0
     test_img = test_img.transpose((2,0,1))
     test_tensor = torch.from_numpy(test_img)
-    output = model(torch.autograd.Variable(torch.unsqueeze(test_tensor, 0).cuda()))
+    output = model(torch.autograd.Variable(torch.unsqueeze(test_tensor, 0).to(device)))
     #print output
     _, preds = torch.max(output, 1)
     return preds.cpu().data.numpy()[0]
@@ -247,27 +256,29 @@ writer = SummaryWriter()
 # In[8]:
 
 
-input_test = np.load(DATADIR +'valx.npy')
-target_test = np.load(DATADIR +'valy.npy')
+input_test = val_dataset.files
+target_test = val_dataset.labels
 best_acc = 0
 def train(epoch, model, criterion, optimizer):
     global best_acc
     train_acc = step('train', epoch, train_loader, model, criterion, optimizer)
-    
+
     result_list = []
     for test_img in input_test:
         result_list.append(GetPredict(test_img))
     cm = confusion_matrix(target_test, result_list)
     nCorrects = 0
-    for i in range(5):
-        nCorrects += cm[i][i] 
-    print(('val acc:', nCorrects/336.0))
-    tensor_val_acc = torch.tensor(nCorrects/336.0)
+    nclasses = len(val_dataset.classes)
+    for i in range(nclasses):
+        nCorrects += cm[i][i]
+    val_total = len(val_dataset)
+    print('val acc:', nCorrects/val_total)
+    tensor_val_acc = torch.tensor(nCorrects/val_total)
     writer.add_scalar('val acc', tensor_val_acc, epoch)
-    if nCorrects/336.0 > best_acc:
-        best_acc = nCorrects/336.0
-        print(('best at:', epoch))
-        torch.save(model, os.path.join(DATADIR, 'models/ResNet_best.pth'))
+    if nCorrects/val_total > best_acc:
+        best_acc = nCorrects/val_total
+        print('best at:', epoch)
+        torch.save(model, os.path.join(MODELDIR, 'ResNet_best.pth'))
 
 
 # In[9]:
@@ -280,46 +291,46 @@ def step(split, epoch, dataLoader, model, criterion, optimizer = None):
         model.train()
     else:
         model.eval()
-    running_corrects = 0 
+    running_corrects = 0
     for i, (input, target) in enumerate(dataLoader):
         if split == 'train':
-            target = target.cuda()
+            target = target.to(device)
             #print input.shape
-            output = model(input.float().cuda())
+            output = model(input.float().to(device))
             _, preds = torch.max(output, 1)
             loss = LossFunction(output, target)#input target
-            
+
             running_corrects += torch.sum(preds == target.data)
-            epoch_acc = running_corrects.double() / len(np.load(DATADIR + 'trainx.npy'))
-            
+            epoch_acc = running_corrects.double() / len(train_dataset)
+
             trainingloss.update(loss.data, input.size(0))
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            
+
         else:
             with torch.no_grad():
-                
+
                 #input_var = torch.autograd.Variable(input).float().cuda()
                 #target_var = torch.autograd.Variable(target).float().cuda()
                 #input_var = torch.autograd.Variable(input).float()
-                target = target.cuda()
-                output = model(input.float().cuda())
+                target = target.to(device)
+                output = model(input.float().to(device))
                 _, preds = torch.max(output, 1)
                 loss = LossFunction(output, target)#input target
-                
+
                 running_corrects += torch.sum(preds == target.data)
-                epoch_acc = running_corrects.double() / len(np.load(DATADIR + 'valx.npy'))
+                epoch_acc = running_corrects.double() / len(val_dataset)
                 testingloss.update(loss.data, input.size(0))
     if split == 'train':
-        print(('{} loss:'.format(split), trainingloss.avg))
-        print(('{} acc:'.format(split), epoch_acc))
+        print('{} loss:'.format(split), trainingloss.avg)
+        print('{} acc:'.format(split), epoch_acc)
         writer.add_scalar('data/loss', trainingloss.avg, epoch)
         writer.add_scalar('data/acc', epoch_acc, epoch)
         return epoch_acc.cpu().data.numpy()
     else:
         #print('{} loss:'.format(split), testingloss.avg)
-        print(('{} acc:'.format(split), epoch_acc))
+        print('{} acc:'.format(split), epoch_acc)
         return epoch_acc.cpu().data.numpy()
 
 
@@ -328,7 +339,7 @@ def step(split, epoch, dataLoader, model, criterion, optimizer = None):
 
 nfeats = 5
 model = FSNet(nfeats)
-model = model.cuda()
+model = model.to(device)
 
 # Observe that all parameters are being optimized
 optimizer = optim.SGD(model.parameters(), lr=0.001, momentum=0.9)
@@ -343,22 +354,22 @@ best_lj = 1
 best_gj = 1
 #writer = SummaryWriter()
 for epoch in range(1,nEpoch+1):
-    print(('Epoch:', epoch))   
+    print('Epoch:', epoch)
     train(epoch, model, LossFunction, optimizer)#[N, C, W, H] format
     if epoch % 10 == 0:
-        torch.save(model, os.path.join(DATADIR, 'models/ResNet_{}.pth'.format(epoch)))
+        torch.save(model, os.path.join(MODELDIR, 'ResNet_{}.pth'.format(epoch)))
 
 
 # In[17]:
 
 
-model = torch.load(os.path.join(DATADIR, 'models/ResNet_best.pth'))
+model = torch.load(os.path.join(MODELDIR, 'ResNet_best.pth'), map_location=device)
 #model = model.cpu()
 pretrained_dict = model.state_dict()
-model_cam = FSNet_CAM(7).cuda()
+model_cam = FSNet_CAM(7).to(device)
 model_cam_dict = model_cam.state_dict()
 new_dict = {k: v for k, v in list(pretrained_dict.items()) if k in model_cam.state_dict()}
-model_cam_dict.update(new_dict) 
+model_cam_dict.update(new_dict)
 # 3. load the new state dict
 model_cam.load_state_dict(model_cam_dict)
 
@@ -366,9 +377,9 @@ model_cam.load_state_dict(model_cam_dict)
 # In[12]:
 
 
-input_test = np.load(DATADIR +'valx.npy')
-target_test = np.load(DATADIR +'valy.npy')
-NUM = 309#140
+input_test = val_dataset.files
+target_test = val_dataset.labels
+NUM = min(309, len(val_dataset) - 1) #140
 img = input_test[NUM]
 print(target_test[NUM])
 print(img)
@@ -379,7 +390,7 @@ print(img)
 
 #get CAM
 model_cam.eval()
-test_img = np.asarray(Image.open(DATADIR + 'val/' + img).convert('RGB'))
+test_img = np.asarray(Image.open(os.path.join(IMGDIR, 'val', img)).convert('RGB'))
 plt.figure()
 plt.axis('off')
 plt.imshow(test_img)
@@ -387,7 +398,7 @@ test_img = test_img.astype(np.float32)
 test_img = test_img/255.0
 test_img = test_img.transpose((2,0,1))
 test_tensor = torch.from_numpy(test_img)
-output = model_cam(torch.autograd.Variable(torch.unsqueeze(test_tensor, 0).cuda()))
+output = model_cam(torch.autograd.Variable(torch.unsqueeze(test_tensor, 0).to(device)))
 features = output[0].cpu().detach().numpy()
 w = model.state_dict()['lr1.weight'].cpu().numpy()
 w.shape
@@ -400,8 +411,8 @@ for i in range(32):
 # In[96]:
 
 
-import scipy
-unsample_cam = scipy.misc.imresize(cam, (224,224))
+from scipy.ndimage import zoom as scipy_zoom
+unsample_cam = scipy_zoom(cam, 224.0/28.0, order=1)
 
 unsample_cam -= np.min(unsample_cam)
 unsample_cam = unsample_cam.astype(float)
@@ -414,12 +425,12 @@ plt.imshow(unsample_cam*255, cmap = 'gray')
 
 
 import time
-start = time.clock()
+start = time.perf_counter()
 result_list = []
 for test_img in input_test:
     result_list.append(GetPredict(test_img))
-elapsed = (time.clock() - start)
-print(("Time used:",elapsed))
+elapsed = (time.perf_counter() - start)
+print("Time used:", elapsed)
 
 
 # In[15]:
@@ -427,9 +438,9 @@ print(("Time used:",elapsed))
 
 cm = confusion_matrix(target_test, result_list)
 print(cm)
-normalized_cm = np.zeros((5,5))
-for i in range(5):
-    for j in range(5):
+nclasses = len(val_dataset.classes)
+normalized_cm = np.zeros((nclasses, nclasses))
+for i in range(nclasses):
+    for j in range(nclasses):
         normalized_cm[i][j] = float(cm[i][j])/sum(cm[i])
 print(normalized_cm)
-
