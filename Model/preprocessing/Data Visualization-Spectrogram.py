@@ -79,7 +79,7 @@ def SaveSpectrogramFig(motion_data, subject, num, lrcode, action):
                     r_ing_data_x.append(motion_data[i][3])
                     r_ing_data_y.append(motion_data[i][4])
                     r_ing_data_z.append(motion_data[i][5])
-    print("Subject: %s Num: %s Action: %s Left: %d Right: %d" % (subject[-1], num[-5],action, len(l_ing_data_x), len(r_ing_data_x)))
+    print(("Subject: %s Num: %s Action: %s Left: %d Right: %d" % (subject[-1], num[-5],action, len(l_ing_data_x), len(r_ing_data_x))))
     xyz = ['x','y','z']
     
     if len(l_ing_data_x) > 130:
@@ -147,7 +147,7 @@ for subject in subjects:
             lrcode = GetLeftRightCode(PATH+subject+'\\'+'wb_pos_info.txt')
             motion_data = []# 0 time w_id x y z activies
             for i in range(data.shape[0]):
-                motion_data.append(map(lambda x : x, data.iloc[i]))
+                motion_data.append([x for x in data.iloc[i]])
             for action in actionTags:
                 #SaveAveragedFig(motion_data, subject, num, lrcode, action)
                 #SaveMagFig(motion_data, subject, num, lrcode, action)
@@ -166,7 +166,7 @@ for subject in subjects:
 
 segments = np.load('D:\Datasets\\' + 'rawX3dim_longerthan256.npy')
 labels = np.load('D:\Datasets\\' + 'rawY3dim_longerthan256.npy')
-print segments.shape
+print(segments.shape)
 
 
 # In[22]:
@@ -179,7 +179,7 @@ for i in range(len(labels)):
         segmentsSitting.append(segments[i])
         if len(segments[i]) > 256:
             nSitting += 1
-print nSitting
+print(nSitting)
 segmentsStanding = []
 nSitting = 0
 for i in range(len(labels)):
@@ -187,7 +187,7 @@ for i in range(len(labels)):
         segmentsStanding.append(segments[i])
         if len(segments[i]) > 256:
             nSitting += 1
-print nSitting
+print(nSitting)
 segmentsLying = []
 nLying = 0
 for i in range(len(labels)):
@@ -195,7 +195,7 @@ for i in range(len(labels)):
         segmentsLying.append(segments[i])
         if len(segments[i]) > 256:
             nLying += 1
-print nLying
+print(nLying)
 
 segmentsSquating = []
 nSquating = 0
@@ -204,7 +204,7 @@ for i in range(len(labels)):
         segmentsSquating.append(segments[i])
         if len(segments[i]) >= 256:
             nSquating += 1
-print nSquating
+print(nSquating)
 
 segmentsWalking = []
 nWalking = 0
@@ -213,5 +213,5 @@ for i in range(len(labels)):
         segmentsWalking.append(segments[i])
         if len(segments[i]) > 256:
             nWalking += 1
-print nWalking
+print(nWalking)
 

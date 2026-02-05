@@ -28,7 +28,7 @@ plt.ion()   # interactive mode
 
 
 actionTags = os.listdir("/home/jack/Desktop/Datasets/ADL_varRP/train/")
-print actionTags
+print(actionTags)
 
 
 # In[ ]:
@@ -124,8 +124,8 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
     
     
     for epoch in range(num_epochs):
-        print('Epoch {}/{}'.format(epoch, num_epochs - 1))
-        print('-' * 10)
+        print(('Epoch {}/{}'.format(epoch, num_epochs - 1)))
+        print(('-' * 10))
 
         total_npy_preds = []
         total_npy_labels = []
@@ -179,9 +179,9 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
 
             epoch_loss = running_loss / dataset_sizes[phase]
             epoch_acc = float(running_corrects) / dataset_sizes[phase]
-            print epoch_acc
-            print('{} Loss: {:.4f} Acc: {:.4f}'.format(
-                phase, epoch_loss, epoch_acc))
+            print(epoch_acc)
+            print(('{} Loss: {:.4f} Acc: {:.4f}'.format(
+                phase, epoch_loss, epoch_acc)))
 
             # deep copy the model
             if phase == 'val' and epoch_acc > best_acc:
@@ -191,11 +191,11 @@ def train_model(model, criterion, optimizer, scheduler, num_epochs=25):
                 best_labels = total_npy_labels
 
     time_elapsed = time.time() - since
-    print('Training complete in {:.0f}m {:.0f}s'.format(
-        time_elapsed // 60, time_elapsed % 60))
-    print('Best val Acc: {:4f}'.format(best_acc))
+    print(('Training complete in {:.0f}m {:.0f}s'.format(
+        time_elapsed // 60, time_elapsed % 60)))
+    print(('Best val Acc: {:4f}'.format(best_acc)))
     cm = confusion_matrix(best_labels, best_preds)
-    print('Confusion Matrix:', cm)
+    print(('Confusion Matrix:', cm))
     # load best model weights
     model.load_state_dict(best_model_wts)
     return model,cm
@@ -262,7 +262,7 @@ normalized_cm = np.zeros((7,7))
 for i in range(7):
     for j in range(7):
         normalized_cm[i][j] = float(cm[i][j])/sum(cm[i])
-print normalized_cm
+print(normalized_cm)
 
 
 # In[ ]:

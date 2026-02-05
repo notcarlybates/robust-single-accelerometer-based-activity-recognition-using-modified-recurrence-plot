@@ -53,7 +53,7 @@ def SaveFig(motion_data, subject, num, lrcode, action):
                     r_ing_data_x.append(motion_data[i][3])
                     r_ing_data_y.append(motion_data[i][4])
                     r_ing_data_z.append(motion_data[i][5])
-    print("Subject: %s Num: %s Action: %s Left: %d Right: %d" % (subject[-1], num[-5],action, len(l_ing_data_x), len(r_ing_data_x)))
+    print(("Subject: %s Num: %s Action: %s Left: %d Right: %d" % (subject[-1], num[-5],action, len(l_ing_data_x), len(r_ing_data_x))))
     f1 = plt.figure(1, dpi=300)
     plt.plot(np.arange(len(l_ing_data_x)),l_ing_data_x, 'C3', label='x')#red
     plt.plot(np.arange(len(l_ing_data_y)),l_ing_data_y, 'C2', label='y')#green
@@ -218,15 +218,15 @@ for subject in subjects:
     for num in nums:
         if num[0] =='L':
             csvPATH = PATH+subject+'\\'+'LabelledData{}{}.csv'.format(subject[-1], num[-5])
-            print("in {}".format(csvPATH))
+            print(("in {}".format(csvPATH)))
             data = pd.read_csv(csvPATH)
             lrcode = GetLeftRightCode(PATH+subject+'\\'+'wb_pos_info.txt')
             motion_data = []# 0 time w_id x y z activies
             for i in range(data.shape[0]):
-                motion_data.append(map(lambda x : x, data.iloc[i]))
+                motion_data.append([x for x in data.iloc[i]])
             for action in actionTags:
                 segments, labels = AveragedSegmentData(motion_data, seg_size, action[1:], lrcode)
-                print len(labels)
+                print(len(labels))
                 X = np.append(X, segments)
                 Y = np.append(Y, labels)#label walking
 
@@ -234,16 +234,16 @@ for subject in subjects:
 # In[24]:
 
 
-print X.shape
+print(X.shape)
 
 
 # In[25]:
 
 
-print X.shape
+print(X.shape)
 X_reshape = X.reshape(-1,256*3)
-print X.shape
-print Y.shape
+print(X.shape)
+print(Y.shape)
 fig = plt.figure()
 plt.plot( X_reshape[6])
 plt.show()
@@ -276,11 +276,11 @@ test_y = _Y[~train_test_split]
 # In[37]:
 
 
-print test_y.shape 
-print train_x.shape
+print(test_y.shape) 
+print(train_x.shape)
 j = 0
 for i in range(test_y.shape[0]):
     if test_y[i] == 'Walking':
         j+=1
-print j
+print(j)
 

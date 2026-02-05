@@ -15,11 +15,11 @@ from sklearn.metrics import confusion_matrix
 from tensorboardX import SummaryWriter
 from torchvision import datasets, models, transforms
 import matplotlib.pyplot as plt
-get_ipython().magic(u'matplotlib inline')
+# get_ipython().magic('matplotlib inline')
 import time
 import os
 import copy
-DATADIR = '/home/jack/Desktop/Datasets/MotionData_varRP/'
+DATADIR = 'Datasets/MotionData'
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 
@@ -261,12 +261,12 @@ def train(epoch, model, criterion, optimizer):
     nCorrects = 0
     for i in range(5):
         nCorrects += cm[i][i] 
-    print('val acc:', nCorrects/336.0)
+    print(('val acc:', nCorrects/336.0))
     tensor_val_acc = torch.tensor(nCorrects/336.0)
     writer.add_scalar('val acc', tensor_val_acc, epoch)
     if nCorrects/336.0 > best_acc:
         best_acc = nCorrects/336.0
-        print('best at:', epoch)
+        print(('best at:', epoch))
         torch.save(model, os.path.join(DATADIR, 'models/ResNet_best.pth'))
 
 
@@ -312,14 +312,14 @@ def step(split, epoch, dataLoader, model, criterion, optimizer = None):
                 epoch_acc = running_corrects.double() / len(np.load(DATADIR + 'valx.npy'))
                 testingloss.update(loss.data, input.size(0))
     if split == 'train':
-        print('{} loss:'.format(split), trainingloss.avg)
-        print('{} acc:'.format(split), epoch_acc)
+        print(('{} loss:'.format(split), trainingloss.avg))
+        print(('{} acc:'.format(split), epoch_acc))
         writer.add_scalar('data/loss', trainingloss.avg, epoch)
         writer.add_scalar('data/acc', epoch_acc, epoch)
         return epoch_acc.cpu().data.numpy()
     else:
         #print('{} loss:'.format(split), testingloss.avg)
-        print('{} acc:'.format(split), epoch_acc)
+        print(('{} acc:'.format(split), epoch_acc))
         return epoch_acc.cpu().data.numpy()
 
 
@@ -343,7 +343,7 @@ best_lj = 1
 best_gj = 1
 #writer = SummaryWriter()
 for epoch in range(1,nEpoch+1):
-    print('Epoch:', epoch)   
+    print(('Epoch:', epoch))   
     train(epoch, model, LossFunction, optimizer)#[N, C, W, H] format
     if epoch % 10 == 0:
         torch.save(model, os.path.join(DATADIR, 'models/ResNet_{}.pth'.format(epoch)))
@@ -357,7 +357,7 @@ model = torch.load(os.path.join(DATADIR, 'models/ResNet_best.pth'))
 pretrained_dict = model.state_dict()
 model_cam = FSNet_CAM(7).cuda()
 model_cam_dict = model_cam.state_dict()
-new_dict = {k: v for k, v in pretrained_dict.items() if k in model_cam.state_dict()}
+new_dict = {k: v for k, v in list(pretrained_dict.items()) if k in model_cam.state_dict()}
 model_cam_dict.update(new_dict) 
 # 3. load the new state dict
 model_cam.load_state_dict(model_cam_dict)
@@ -370,8 +370,8 @@ input_test = np.load(DATADIR +'valx.npy')
 target_test = np.load(DATADIR +'valy.npy')
 NUM = 309#140
 img = input_test[NUM]
-print target_test[NUM]
-print img
+print(target_test[NUM])
+print(img)
 
 
 # In[95]:
@@ -419,17 +419,17 @@ result_list = []
 for test_img in input_test:
     result_list.append(GetPredict(test_img))
 elapsed = (time.clock() - start)
-print("Time used:",elapsed)
+print(("Time used:",elapsed))
 
 
 # In[15]:
 
 
 cm = confusion_matrix(target_test, result_list)
-print cm
+print(cm)
 normalized_cm = np.zeros((5,5))
 for i in range(5):
     for j in range(5):
         normalized_cm[i][j] = float(cm[i][j])/sum(cm[i])
-print normalized_cm
+print(normalized_cm)
 
